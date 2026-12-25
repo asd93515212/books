@@ -68,13 +68,17 @@ function row(p,[id,o]){const r=el("div","",p,"r");el("b",o.book+" ×"+o.qty,r);
 function byCust(l){const g={};l.forEach(e=>(g[e[1].c]||=[]).push(e));return Object.entries(g)}
 const lines=a=>a.map(([,o])=>o.book+" ×"+o.qty).join("\n");
 const addr=c=>{const u=cu(c);return [u.name||u.nick,u.phone,u.addr].filter(Boolean).join(" ")};
+function fold(p,key,title){const d=el("details","",p,"r");d.open=opened.has(key);d.ontoggle=()=>d.open?opened.add(key):opened.delete(key);el("summary",title,d);return d}
+const count=l=>l.reduce((n,e)=>n+e[1].qty,0);
 function orderTab(){const a=$("t1");a.replaceChildren();
  const byRel=(x,y)=>(x[1].rel||"9999").localeCompare(y[1].rel||"9999");
  for(const [title,f] of [["接龍（待下單）",o=>o.st==0&&o.type=="拼團"],["長期拼團（待下單）",o=>o.st==0&&o.type=="長期拼團"],["漫展拼團（待下單）",o=>o.st==0&&o.type=="漫展拼團"],["轉帳待訂購",o=>o.st==0&&o.type=="轉帳"],["已訂購，等到貨",o=>o.st==1],["還沒付款",o=>!isG(o)&&!o.paid&&o.st>0]]){
   const l=all().filter(e=>f(e[1])).sort(byRel);if(!l.length)continue;el("h2",title,a);
   const sum={};l.forEach(([,o])=>sum[o.book]=(sum[o.book]||0)+o.qty);
   el("button","複製書單（合計數量）",a,"p").onclick=()=>copy(Object.entries(sum).map(([b,n])=>b+" ×"+n).join("\n"));
-  l.forEach(e=>row(a,e))}
+  const days={};l.forEach(e=>(days[e[1].date]||=[]).push(e));
+  for(const day of Object.keys(days).sort().reverse()){const g=days[day],n=count(g.filter(e=>due(e[1])));
+   const d=fold(a,title+day,day+"　"+count(g)+" 本"+(n?"（"+n+" 本可訂購）":""));g.forEach(e=>row(d,e))}}
  if(!a.childElementCount)el("p","目前沒有要處理的訂單",a)}
 function shipTab(){const s=$("t2");s.replaceChildren();const bar=el("div","",s,"c");
  for(const v of ["待發貨","未到貨","已寄出","已收到","接龍到貨"]){const t=el("button",v,bar,v==view?"on":"");t.onclick=()=>{view=v;shipTab()}}
@@ -85,7 +89,7 @@ function shipTab(){const s=$("t2");s.replaceChildren();const bar=el("div","",s,"
  else if(view=="已寄出"){const sent=own.filter(e=>e[1].st==3);
   for(const w of SHIP){const m=byCust(sent.filter(e=>e[1].ship==w));if(m.length)el("button","複製"+w+"寄貨清單",s,"p").onclick=()=>copy(m.map(([c,a])=>addr(c)+"\n"+lines(a)).join("\n\n"))}
   sent.forEach(e=>row(s,e))}
- else for(const [c,a] of byCust(own.filter(e=>e[1].st==2))){const box=el("div","",s,"r");el("b",cu(c).nick||"（未知客人）",box);el("small",addr(c),box);
+ else for(const [c,a] of byCust(own.filter(e=>e[1].st==2))){const box=fold(s,"ship"+c,(cu(c).nick||"（未知客人）")+"　到貨 "+count(a)+" 本待寄");el("small",addr(c),box);
   const left=own.filter(e=>e[1].c==c&&e[1].st<2).reduce((n,e)=>n+e[1].qty,0);el("small",left?"還有 "+left+" 本未到貨":"書已到齊",box);
   const picks=a.map(e=>{const r=row(box,e);el("small","這次寄幾本（不寄填 0）",r);const i=el("input","",r);i.type="number";i.min=0;i.max=e[1].qty;i.value=e[1].qty;return [e,i]});
   const sel=el("select","",box);sel.append(new Option("選擇寄送方式",""),...SHIP.map(x=>new Option(x,x)));
