@@ -24,114 +24,97 @@ h2{font-size:15px;margin:24px 4px 8px}
 dialog{border:0;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom,0px));background:var(--bg);color:var(--tx);width:100%;max-width:480px;margin:auto auto 0}
 dialog::backdrop{background:#0008}
 #msg{position:fixed;left:16px;right:16px;bottom:30px;background:var(--tx);color:var(--bg);padding:10px;border-radius:10px;display:none;z-index:2}
-</style></head><body><main><nav><button class="on">總覽</button><button>訂購</button><button>發貨</button><button>客人</button></nav>
-<p id="state">正在讀取資料…</p>
-<section id="t0">
-<div class="total"><small>還沒發貨</small><b id="tv">0 本</b></div><div class="g" id="stats"></div><button class="p" id="new">記一筆</button>
-<dialog id="dlg"><b id="dt">記一筆</b>
-<select id="cust"></select>
-<div id="newc"><input id="nick" placeholder="客人昵稱（必填）"><input id="name" placeholder="實名"><input id="phone" placeholder="電話" inputmode="tel"><textarea id="addr" rows="2" placeholder="地址"></textarea></div>
-<div id="orderf"><input id="book" list="books" placeholder="書名（可打字搜索或输入新書）"><datalist id="books"></datalist>
-<div class="g"><input id="qty" type="number" min="1" value="1" aria-label="数量">
-<select id="type"><option>拼團</option><option>轉帳</option></select>
-<select id="ch"><option>微信</option><option>閒魚</option><option>微店</option><option>淘寶</option><option>其他</option></select>
-<select id="pay"><option value="">未付款</option><option value="1">已付款</option></select></div>
-<select id="ship"><option>郵政</option><option>順豐</option><option>閒魚</option></select>
-</div><button class="p" id="save">記到這位客人名下</button><button class="p" id="cx">取消</button></dialog>
-</section>
+#rows div{display:flex;gap:6px}#rows input+input{width:72px}.c{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}.c button.on{background:var(--ac);color:var(--on)}
+</style></head><body><main>
+<nav><button class="on">總覽</button><button>訂購</button><button>發貨</button><button>客人</button></nav><p id="state"></p>
+<section id="t0"><div class="total"><small>還沒寄出</small><b id="tv"></b></div><div class="g" id="stats"></div><button class="p" id="new">記一筆</button></section>
 <section id="t1" hidden></section><section id="t2" hidden></section>
-<section id="t3" hidden><input id="q" placeholder="搜昵稱、實名、電話、書名"><select id="chf"><option value="">全部通路</option><option>微信</option><option>閒魚</option><option>微店</option><option>淘寶</option><option>其他</option></select><div id="list"></div><button class="p" id="backup">複製全部訂單（可貼到表格）</button><h2>備份與還原</h2><button class="p" id="save-file">儲存備份文件</button><p>從備份文件還原（同一筆會以備份為準，其他記錄保留）</p><input type="file" id="restore" accept=".json,application/json"></section>
-<textarea id="out" rows="8" hidden></textarea>
-</main><div id="msg" role="status"></div>
-
+<section id="t3" hidden><input id="q" placeholder="搜暱稱、實名、電話、書名"><div id="list"></div>
+<button class="p" id="backup">複製全部訂單（可貼到表格）</button><h2>備份與還原</h2><button class="p" id="savef">儲存備份檔案</button><p>從備份檔案還原（同一筆以備份為準，其他保留）</p><input type="file" id="restore" accept=".json,application/json"></section>
+<textarea id="out" rows="8" hidden></textarea></main>
+<dialog id="dlg"><b id="dt"></b>
+<select id="type"><option value="轉帳">轉帳付款（記客人）</option><option value="拼團">拼團接龍（只記書和數量）</option></select>
+<div id="who"><select id="cust"></select><div id="newc"><input id="nick" placeholder="客人暱稱（必填）"><input id="name" placeholder="實名"><input id="phone" placeholder="電話" inputmode="tel"><textarea id="addr" rows="2" placeholder="收件地址"></textarea></div></div>
+<div id="orderf"><div id="rows"></div><datalist id="books"></datalist><button id="more">＋ 再加一本</button>
+<select id="ch"><option>微信</option><option>閒魚</option><option>微店</option><option>淘寶</option><option>其他</option></select><select id="pay"><option value="">未付款</option><option value="1">已付款</option></select></div>
+<button class="p" id="save">儲存</button><button class="p" id="cx">取消</button></dialog>
+<div id="msg" role="status"></div>
 <script>
 const $=id=>document.getElementById(id),D={orders:{},customers:{},books:{}};
-const ST=["待訂購","已訂購","已到貨","已發貨"],NEXT=["標記已訂購","標記到貨","標記已發貨"];
-let db,base,ready=false,editing="";const opened=new Set();
-const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+const ST=["待訂購","已訂購","到貨未寄","已寄出","已收到"],NEXT=["標記已訂購","標記到貨","標記已寄出","標記已收到"],SHIP=["郵政","順豐","閒魚"];
+let editing="",view="到齊待寄";const opened=new Set();
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 function toast(t){($("dlg").open?$("dlg"):document.body).append($("msg"));$("msg").textContent=t;$("msg").style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>$("msg").style.display="none",2500)}
-async function put(k,id,v){
- if(!ready){toast("資料還沒讀好，請稍等");return false}
- try{if(db){const d=db.doc(base+k+"/"+id);v?await d.set(v):await d.delete()}
- else{const c={...D[k]};v?c[id]=v:delete c[id];localStorage.setItem("shudan-"+k,JSON.stringify(c));D[k]=c;render()}return true}
- catch(e){toast("沒有存成功，請再試一次");return false}}
-function el(tag,text,parent,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;parent.append(e);return e}
-const cn=id=>(D.customers[id]||{}).nick||"（未知客人）";
-const all=()=>Object.entries(D.orders).sort((a,b)=>a[1].date<b[1].date?-1:1);
-function copy(text){const f=()=>{$("out").hidden=false;$("out").value=text;$("out").select();toast("請長按下方文字複製")};
- navigator.clipboard?navigator.clipboard.writeText(text).then(()=>toast("已複製"),f):f()}
-function row(parent,id,o){const r=el("div","",parent,"r");
- el("b",o.book+" ×"+o.qty,r);el("small",[cn(o.c),o.ch,o.type,ST[o.st],o.ship,o.date].join("｜"),r);
- if(!o.paid)el("span","未付款 ",r,"warn");
- el("button",o.paid?"改為未付款":"標記已付款",r).onclick=()=>put("orders",id,{...o,paid:!o.paid});
- if(o.st<3)el("button",NEXT[o.st],r).onclick=()=>put("orders",id,{...o,st:o.st+1});
- if(o.st>0)el("button","退回上一步",r).onclick=()=>put("orders",id,{...o,st:o.st-1});
- const x=el("button","刪除",r);x.onclick=()=>x.dataset.sure?put("orders",id,null):(x.dataset.sure=1,x.textContent="再點一次刪除")}
-function group(box,title,type){const l=all().filter(([,o])=>o.st==0&&o.type==type);el("h2",title+"（"+l.length+"筆）",box);
- const g={};l.forEach(e=>(g[e[1].book]||=[]).push(e));
- const text=Object.entries(g).map(([b,a])=>b+" 共"+a.reduce((s,[,o])=>s+o.qty,0)+"本\n"+a.map(([,o],i)=>(i+1)+". "+cn(o.c)+" ×"+o.qty+(o.paid?"":"（未付款）")).join("\n")).join("\n\n");
- if(l.length)el("button","複製這份清單",box,"p").onclick=()=>copy(text);
- else el("p","目前沒有",box);
- Object.values(g).flat().forEach(([id,o])=>row(box,id,o))}
-function render(){
- const keep=$("cust").value;$("cust").replaceChildren(new Option("＋ 新客人",""),...Object.entries(D.customers).map(([i,c])=>new Option(c.nick+(c.name?"（"+c.name+"）":""),i)));
- $("cust").value=D.customers[keep]?keep:"";if(!editing)$("newc").hidden=!!$("cust").value;
- const names=Object.values(D.books).map(b=>b.name);$("books").replaceChildren(...names.map(n=>new Option(n)));
- const a=$("t1");a.replaceChildren();group(a,"拼團接龍","拼團");group(a,"轉帳待訂購","轉帳");
- el("h2","已訂購，等到貨",a);all().filter(([,o])=>o.st==1).forEach(([i,o])=>row(a,i,o));
- const s=$("t2");s.replaceChildren();
- for(const w of ["郵政","順豐","閒魚"]){const l=all().filter(([,o])=>o.st==2&&o.ship==w);el("h2",w+"發貨清單",s);
-  const g={};l.forEach(e=>(g[e[1].c]||=[]).push(e));
-  const text=Object.entries(g).map(([c,a])=>{const u=D.customers[c]||{};return [u.name||u.nick,u.phone,u.addr].join(" ")+"\n"+a.map(([,o])=>o.book+" ×"+o.qty+(o.paid?"":"（未付款）")).join("\n")}).join("\n\n");
-  if(l.length)el("button","複製"+w+"清單",s,"p").onclick=()=>copy(text);else el("p","目前沒有",s);
-  Object.values(g).flat().forEach(([i,o])=>row(s,i,o))}
- const os=all().map(e=>e[1]),sum=f=>os.filter(f).reduce((n,o)=>n+o.qty,0);
- $("tv").textContent=sum(o=>o.st<3)+" 本";$("stats").replaceChildren();
- [["接龍待下單",o=>o.st==0&&o.type=="拼團","#0f6b62"],["轉帳待訂購",o=>o.st==0&&o.type=="轉帳","#d9941a"],["等到貨",o=>o.st==1,"#3b6fb6"],["待發貨",o=>o.st==2,"#9a5ab5"],["未付款",o=>!o.paid,"#c0392b"]].forEach(([t,f,k])=>{const w=el("div","",$("stats"),"w");w.style.setProperty("--k",k);el("small",t,w);el("b",sum(f)+" 本",w)});
- people()}
-function people(){const box=$("list"),q=$("q").value.trim().toLowerCase(),ch=$("chf").value;box.replaceChildren();
- for(const [cid,c] of Object.entries(D.customers)){const os=all().filter(([,o])=>o.c==cid&&(!ch||o.ch==ch));
-  if(ch&&!os.length)continue;
+function write(){try{for(const k in D)localStorage.setItem("shudan-"+k,JSON.stringify(D[k]));return true}catch(e){toast("沒有存成功，請先備份");return false}}
+function done(){const ok=write();render();return ok}
+function el(tag,text,p,cls){const e=document.createElement(tag);e.textContent=text;if(cls)e.className=cls;p.append(e);return e}
+const all=()=>Object.entries(D.orders),isG=o=>o.type=="拼團",cu=id=>D.customers[id]||{},who=o=>isG(o)?"群接龍":cu(o.c).nick||"（未知客人）";
+function copy(t){const f=()=>{$("out").hidden=false;$("out").value=t;$("out").select();toast("請長按下方文字複製")};navigator.clipboard?navigator.clipboard.writeText(t).then(()=>toast("已複製"),f):f()}
+function row(p,[id,o]){const r=el("div","",p,"r");el("b",o.book+" ×"+o.qty,r);
+ el("small",[who(o),o.ch,o.type,ST[o.st],o.st>2&&!isG(o)?o.ship:"",o.date].filter(Boolean).join("｜"),r);
+ if(!isG(o)){if(!o.paid)el("span","未付款 ",r,"warn");el("button",o.paid?"改為未付款":"標記已付款",r).onclick=()=>{o.paid=!o.paid;done()}}
+ if(o.st<4&&(o.st!=2||isG(o)))el("button",NEXT[o.st],r).onclick=()=>{o.st++;done()};
+ if(o.st>0)el("button","退回上一步",r).onclick=()=>{o.st--;done()};
+ const x=el("button","刪除",r);x.onclick=()=>{if(x.dataset.s){delete D.orders[id];done()}else{x.dataset.s=1;x.textContent="再點一次刪除"}}}
+function byCust(l){const g={};l.forEach(e=>(g[e[1].c]||=[]).push(e));return Object.entries(g)}
+const lines=a=>a.map(([,o])=>o.book+" ×"+o.qty).join("\n");
+const addr=c=>{const u=cu(c);return [u.name||u.nick,u.phone,u.addr].filter(Boolean).join(" ")};
+function orderTab(){const a=$("t1");a.replaceChildren();
+ for(const [title,f] of [["拼團接龍（待下單）",o=>o.st==0&&isG(o)],["轉帳待訂購",o=>o.st==0&&!isG(o)],["已訂購，等到貨",o=>o.st==1]]){
+  el("h2",title,a);const l=all().filter(e=>f(e[1]));if(!l.length){el("p","目前沒有",a);continue}
+  const sum={};l.forEach(([,o])=>sum[o.book]=(sum[o.book]||0)+o.qty);
+  el("button","複製書單（合計數量）",a,"p").onclick=()=>copy(Object.entries(sum).map(([b,n])=>b+" ×"+n).join("\n"));
+  l.forEach(e=>row(a,e))}}
+function shipTab(){const s=$("t2");s.replaceChildren();const bar=el("div","",s,"c");
+ for(const v of ["未到齊","到齊待寄","已寄出","已收到","接龍到貨"]){const b=el("button",v,bar,v==view?"on":"");b.onclick=()=>{view=v;shipTab()}}
+ const own=all().filter(e=>!isG(e[1]));
+ if(view=="接龍到貨"){const l=all().filter(e=>isG(e[1])&&e[1].st>1);l.forEach(e=>row(s,e))}
+ else if(view=="已寄出"||view=="已收到"){const st=view=="已寄出"?3:4;own.filter(e=>e[1].st==st).forEach(e=>row(s,e))}
+ else{const ready=view=="到齊待寄",g=byCust(own.filter(e=>e[1].st<3)).filter(([,a])=>a.every(e=>e[1].st==2)==ready);
+  if(ready)for(const w of SHIP){const m=g.filter(([,a])=>a[0][1].ship==w);if(m.length)el("button","複製"+w+"寄貨清單",s,"p").onclick=()=>copy(m.map(([c,a])=>addr(c)+"\n"+lines(a)).join("\n\n"))}
+  for(const [c,a] of g){const box=el("div","",s,"r");el("b",cu(c).nick||"（未知客人）",box);el("small",addr(c),box);
+   if(ready){const sel=el("select","",box);sel.append(new Option("選擇寄送方式",""),...SHIP.map(x=>new Option(x,x)));sel.value=a.every(e=>e[1].ship==a[0][1].ship)?a[0][1].ship||"":"";
+    sel.onchange=()=>{a.forEach(e=>e[1].ship=sel.value);done()};
+    el("button","整批標記已寄出",box).onclick=()=>{if(!sel.value)return toast("請先選寄送方式");a.forEach(e=>{e[1].st=3;e[1].ship=sel.value});done()}}
+   a.forEach(e=>row(box,e))}}
+ if(s.childElementCount==1)el("p","目前沒有",s)}
+function people(){const box=$("list"),q=$("q").value.trim().toLowerCase();box.replaceChildren();
+ for(const [cid,c] of Object.entries(D.customers)){const os=all().filter(([,o])=>!isG(o)&&o.c==cid);
   if(q&&![c.nick,c.name,c.phone,...os.map(e=>e[1].book)].join(" ").toLowerCase().includes(q))continue;
   const d=el("details","",box,"r");d.open=!!q||opened.has(cid);d.ontoggle=()=>d.open?opened.add(cid):opened.delete(cid);
-  el("summary",c.nick+(c.name?"（"+c.name+"）":"")+"　未發貨 "+os.filter(e=>e[1].st<3).length+" 筆",d);el("small",[c.phone,c.addr].filter(Boolean).join("　"),d);
-  el("button","幫這位記一筆",d).onclick=()=>{reset();openForm();$("cust").value=cid;$("newc").hidden=true};
-  el("button","改資料",d).onclick=()=>{editing=cid;openForm();$("orderf").hidden=true;$("cust").value=cid;$("newc").hidden=false;for(const k of ["nick","name","phone","addr"])$(k).value=c[k]||"";$("save").textContent="保存客人資料"};
-  os.forEach(([i,o])=>row(d,i,o))}
- if(!box.childElementCount)el("p",q||ch?"找不到符合的記錄":"還沒有客人，到“記單”頁記第一筆",box)}
-function tab(n){[...document.querySelectorAll("nav button")].forEach((b,i)=>{b.classList.toggle("on",i==n);$("t"+i).hidden=i!=n});$("out").hidden=true;scrollTo(0,0)}
-document.querySelectorAll("nav button").forEach((b,i)=>b.onclick=()=>tab(i));
-function openForm(){$("dlg").showModal()}
-function reset(){editing="";$("orderf").hidden=false;for(const k of ["nick","name","phone","addr","book"])$(k).value="";$("qty").value=1;$("save").textContent="記到這位客人名下"}
-$("cust").onchange=()=>{reset();$("newc").hidden=!!$("cust").value};
-$("new").onclick=()=>{reset();$("cust").value="";$("newc").hidden=false;openForm()};$("cx").onclick=()=>$("dlg").close();
-$("dlg").onclose=()=>{if(editing){reset();$("cust").value="";$("newc").hidden=false}};
-$("q").oninput=$("chf").onchange=people;
-$("save").onclick=async()=>{
- let c=$("cust").value;const info={};for(const k of ["nick","name","phone","addr"])info[k]=$(k).value.trim();
- if((editing||!c)&&!info.nick)return toast("請填客人昵稱");
- if(editing){if(await put("customers",editing,info)){reset();$("newc").hidden=true;$("dlg").close();toast("資料已更新")}return}
- const book=$("book").value.trim(),qty=parseInt($("qty").value,10);
- if(!book||!(qty>0))return toast("請填書名和数量");
- $("save").disabled=true;
- try{if(!c){c=uid();if(!await put("customers",c,info))return}
-  if(!Object.values(D.books).some(b=>b.name==book))await put("books",uid(),{name:book});
-  const ok=await put("orders",uid(),{c,book,qty,type:$("type").value,ch:$("ch").value,paid:!!$("pay").value,ship:$("ship").value,st:0,date:new Date().toLocaleDateString("sv")});
-  if(ok){render();$("cust").value=c;$("newc").hidden=true;$("book").value="";$("qty").value=1;$("dlg").close();toast("已記下："+book)}}
- finally{$("save").disabled=false}};
-$("backup").onclick=()=>copy(["昵稱\t實名\t電話\t地址\t書名\t数量\t方式\t通路\t付款\t進度\t快递\t日期",...all().map(([,o])=>{const c=D.customers[o.c]||{};return [c.nick,c.name,c.phone,c.addr,o.book,o.qty,o.type,o.ch,o.paid?"已付":"未付",ST[o.st],o.ship,o.date].map(v=>String(v||"").replace(/\s+/g," ")).join("\t")})].join("\n"));
-$("save-file").onclick=async()=>{const name="書單備份-"+new Date().toLocaleDateString("sv")+".json",f=new File([JSON.stringify(D)],name,{type:"application/json"});
- if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!="AbortError")toast("備份沒有成功，請再試一次")}return}
+  el("summary",c.nick+(c.name?"（"+c.name+"）":"")+"　未寄出 "+os.filter(e=>e[1].st<3).length+" 筆",d);el("small",addr(cid),d);
+  el("button","幫這位記一筆",d).onclick=()=>open(cid);el("button","改資料",d).onclick=()=>open(cid,true);
+  os.forEach(e=>row(d,e))}
+ if(!box.childElementCount)el("p",q?"找不到":"還沒有客人",box)}
+function render(){const os=all().map(e=>e[1]),sum=f=>os.filter(f).reduce((n,o)=>n+o.qty,0);
+ $("tv").textContent=sum(o=>o.st<3)+" 本";$("stats").replaceChildren();
+ [["接龍待下單",o=>o.st==0&&isG(o),"#0f6b62"],["轉帳待訂購",o=>o.st==0&&!isG(o),"#d9941a"],["等到貨",o=>o.st==1,"#3b6fb6"],["到貨未寄",o=>o.st==2,"#9a5ab5"],["已寄出",o=>o.st==3,"#5d7773"],["已收到",o=>o.st==4,"#4a8c3f"]].forEach(([t,f,k])=>{const w=el("div","",$("stats"),"w");w.style.borderColor=k;el("small",t,w);el("b",sum(f)+" 本",w)});
+ $("books").replaceChildren(...Object.values(D.books).map(b=>new Option(b.name)));orderTab();shipTab();people()}
+function addRow(){const r=el("div","",$("rows")),b=el("input","",r),n=el("input","",r);b.placeholder="書名";b.setAttribute("list","books");n.type="number";n.min=1;n.value=1;n.setAttribute("aria-label","數量");const x=el("button","×",r);x.onclick=()=>{if($("rows").childElementCount>1)r.remove()}}
+function sync(){const g=$("type").value=="拼團"&&!editing;$("who").hidden=g;$("pay").hidden=g;$("newc").hidden=!editing&&!!$("cust").value}
+function open(cid="",edit=false){editing=edit?cid:"";
+ $("cust").replaceChildren(new Option("＋ 新客人",""),...Object.entries(D.customers).map(([i,c])=>new Option(c.nick+(c.name?"（"+c.name+"）":""),i)));$("cust").value=cid;
+ for(const k of ["nick","name","phone","addr"])$(k).value=edit?cu(cid)[k]||"":"";
+ $("type").value="轉帳";$("type").hidden=$("cust").hidden=edit;$("orderf").hidden=edit;$("dt").textContent=edit?"修改客人資料":"記一筆";
+ $("rows").replaceChildren();addRow();sync();$("dlg").showModal()}
+$("new").onclick=()=>open();$("more").onclick=addRow;$("cx").onclick=()=>$("dlg").close();$("type").onchange=$("cust").onchange=sync;$("q").oninput=people;
+$("save").onclick=()=>{const g=!editing&&$("type").value=="拼團",info={};for(const k of ["nick","name","phone","addr"])info[k]=$(k).value.trim();
+ let c=$("cust").value;
+ if(!g&&(editing||!c)&&!info.nick)return toast("請填客人暱稱");
+ if(editing){D.customers[editing]=info;if(done())$("dlg").close();return}
+ const items=[...$("rows").children].map(r=>{const [b,n]=r.querySelectorAll("input");return {book:b.value.trim(),qty:parseInt(n.value,10)}}).filter(i=>i.book);
+ if(!items.length||items.some(i=>!(i.qty>0)))return toast("請填書名和數量");
+ if(!g&&!c){c=uid();D.customers[c]=info}
+ for(const i of items){if(!Object.values(D.books).some(b=>b.name==i.book))D.books[uid()]={name:i.book};
+  D.orders[uid()]={...i,c:g?"":c,type:$("type").value,ch:$("ch").value,paid:!g&&!!$("pay").value,ship:"",st:0,date:new Date().toLocaleDateString("sv")}}
+ if(done()){$("dlg").close();toast("已記下 "+items.length+" 種書")}};
+const tabs=[...document.querySelectorAll("nav button")];tabs.forEach((b,n)=>b.onclick=()=>{tabs.forEach((x,i)=>{x.classList.toggle("on",i==n);$("t"+i).hidden=i!=n});$("out").hidden=true});
+$("backup").onclick=()=>copy(["暱稱\t實名\t電話\t地址\t書名\t數量\t方式\t通路\t付款\t進度\t寄送\t日期",...all().map(([,o])=>{const c=isG(o)?{}:cu(o.c);return [who(o),c.name,c.phone,c.addr,o.book,o.qty,o.type,o.ch,isG(o)?"":o.paid?"已付":"未付",ST[o.st],o.ship,o.date].map(v=>String(v||"").replace(/\s+/g," ")).join("\t")})].join("\n"));
+$("savef").onclick=async()=>{const name="書單備份-"+new Date().toLocaleDateString("sv")+".json",f=new File([JSON.stringify(D)],name,{type:"application/json"});
+ if(navigator.canShare&&navigator.canShare({files:[f]})){try{await navigator.share({files:[f]})}catch(e){if(e.name!="AbortError")toast("備份沒有成功")}return}
  const a=document.createElement("a");a.href=URL.createObjectURL(f);a.download=name;a.click()};
 $("restore").onchange=async e=>{const file=e.target.files[0];if(!file)return;
- try{const b=JSON.parse(await file.text());if(!["orders","customers","books"].every(k=>b[k]&&typeof b[k]=="object"))throw 0;
-  let ok=true;for(const k in D)for(const [id,v] of Object.entries(b[k]))if(ok)ok=await put(k,id,v);
-  if(ok)toast("已還原")}catch(x){toast("這不是可用的備份文件")}
- e.target.value=""};
-(async()=>{
- try{if(window.claude){db=await claude.use("db");const user=await claude.use("user");
-   if(db&&user)base="data/users/"+await user.id()+"/app/";else db=null}}catch(e){db=null}
- if(db){const got=new Set();for(const k in D)db.collection(base+k).onSnapshot(s=>{D[k]=Object.fromEntries(s.docs.map(d=>[d.id,d.data()]));got.add(k);if(got.size==3){ready=true;$("state").textContent=""}render()},()=>$("state").textContent="讀取失败，請重新打開頁面")}
- else{try{for(const k in D)D[k]=JSON.parse(localStorage.getItem("shudan-"+k)||"{}");ready=true;$("state").textContent="目前只存在這台設備的浏覽器裡，請定期備份"}catch(e){$("state").textContent="這個浏覽器无法保存資料"}render()}
-})();
+ try{const b=JSON.parse(await file.text());if(!Object.keys(D).every(k=>b[k]&&typeof b[k]=="object"))throw 0;for(const k in D)Object.assign(D[k],b[k]);if(done())toast("已還原")}catch(x){toast("這不是可用的備份檔案")}e.target.value=""};
+try{for(const k in D)D[k]=JSON.parse(localStorage.getItem("shudan-"+k)||"{}")}catch(e){$("state").textContent="讀不到儲存的資料，請先不要記錄"}
+render();
 </script></body></html>
